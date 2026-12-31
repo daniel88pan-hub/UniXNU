@@ -175,7 +175,7 @@ jobs:
         env:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
           # the shared rate limit (HTTP 403).
-          UNIXNU_PRELINK_ALLOW_MISSING: "1"
+          UNIXNU_PRELINK_ALLOW_MISSING: "0"
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=()
