@@ -2,7 +2,8 @@
 """The Linux-only steps of scripts/build-xnu-4k-baseline.sh, run from the build tree.
 
     prepare-xnu.py source   after the xnu patches: rewrite the xnu sources that assume Apple's clang or BSD tools,
-                            and install TargetConditionals.h, which the iPhoneOS SDK provides, into the fakeroot.
+                            and install the Libc headers and TargetConditionals.h, which an SDK provides, into
+                            the fakeroot's usr/include.
     prepare-xnu.py libs     after installhdrs: libcc_kext.a in the fakeroot. MakeInc.def links it as -lcc_kext; a Mac
                             takes it from Apple clang.
 
@@ -87,8 +88,13 @@ def rewrite_sources():
         tool.write_text(text)
         info('patched SETUP/kextsymboltool/kextsymboltool.c: lseek() on /dev/null is not a write error')
 
-    (FAKEROOT / 'usr/include').mkdir(parents=True, exist_ok=True)
+    # An SDK's usr/include carries the Libc headers (sys/cdefs.h, machine/endian.h, ...) that xnu's own headers
+    # include with angle brackets; the fakeroot has none of them. Install Libc's include tree, then
+    # TargetConditionals.h last so Libc's copy never replaces the one shipped here.
+    libc = fetch_libc()
+    shutil.copytree(libc / 'include', FAKEROOT / 'usr/include', dirs_exist_ok=True)
     shutil.copyfile(HERE / 'TargetConditionals.h', FAKEROOT / 'usr/include/TargetConditionals.h')
+    info(f'installed Libc headers into {FAKEROOT / "usr/include"}')
 
 
 def fetch(directory, url, commit, *paths):
@@ -103,6 +109,13 @@ def fetch(directory, url, commit, *paths):
         subprocess.run(['git', *map(str, command)], check=True)
 
 
+def fetch_libc():
+    """The pinned Libc checkout (include/ only), shared by the source and libs modes."""
+    libc = ROOT / '.cache/linux/Libc'
+    fetch(libc, 'https://github.com/apple-oss-distributions/Libc.git', LIBC_COMMIT, 'include')
+    return libc
+
+
 def build_cc_kext():
     # The profile half of compiler-rt's cc_kext recipe (cmake/Modules/CompilerRTDarwinUtils.cmake: PROFILE_SOURCES,
     # -mkernel, KERNEL_USE). The builtins half is left out: the kernel link needs none of it. KERNEL_USE selects the
@@ -114,7 +127,7 @@ def build_cc_kext():
     src = ROOT / '.cache/linux'
     fetch(src / 'llvm-project', 'https://github.com/llvm/llvm-project', LLVM_COMMIT,
           'compiler-rt/lib/profile', 'compiler-rt/include/profile')
-    fetch(src / 'Libc', 'https://github.com/apple-oss-distributions/Libc.git', LIBC_COMMIT, 'include')
+    fetch_libc()
     rt = src / 'llvm-project/compiler-rt'
     objects = src / 'cc_kext'
     objects.mkdir(parents=True, exist_ok=True)
