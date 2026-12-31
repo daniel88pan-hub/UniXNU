@@ -133,7 +133,7 @@ jobs:
 
       - name: Cache the Linux toolchain
         id: toolchain-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /opt/unixnu-linux
           key: unixnu-linux-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('scripts/linux/setup-toolchain.py', 'scripts/linux/llvm-xnu-builtin-type.patch', 'scripts/linux/iig-port-darwin-target.patch') }}
@@ -144,6 +144,13 @@ jobs:
           # apt dependencies and /usr/bin shims are refreshed.
           sudo scripts/linux/setup-toolchain.py
           sudo chown -R "$USER" /opt/unixnu-linux
+
+      - name: Save the Linux toolchain cache
+        if: always() && steps.toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/unixnu-linux
+          key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
 
       - name: Report the runner toolchain
         run: |
