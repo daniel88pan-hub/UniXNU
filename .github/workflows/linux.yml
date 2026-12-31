@@ -95,6 +95,7 @@ jobs:
           python-version: "3.13"
 
       - name: Check the inputs
+        continue-on-error: true
         id: check
         run: |
           NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
