@@ -170,6 +170,7 @@ jobs:
         run: |
           args=()
           if [ -n "$UNIXNU_CI_OS" ]; then args+=(--os "$UNIXNU_CI_OS"); fi
+          ./unixnu defconfig "$DEFCONFIG" "${args[@]}"
           ./unixnu build kernel "${args[@]}"
 
       - name: Collect the text logs
