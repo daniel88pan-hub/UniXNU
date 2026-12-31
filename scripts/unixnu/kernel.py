@@ -430,6 +430,13 @@ def prelink(ctx, adreno_abi=None):
     if not any(arg == '--page-size' or str(arg).startswith('--page-size=') for arg in extra_args):
         extra_args += ['--page-size', str(active_page_size(ctx))]
     command += extra_args
+    # Bring-up only, opt-in per CI run: emit the experimental candidate with
+    # unmatched calls bound to the reporting stub (iPadOS profile and the
+    # violin stage scripts already build this way). The record still says
+    # mapping_complete=false / loadable=false; this is not qualification.
+    if os.environ.get('UNIXNU_PRELINK_ALLOW_MISSING') == '1' and '--allow-missing' not in command:
+        command.append('--allow-missing')
+        log('kernel: prelink --allow-missing (UNIXNU_PRELINK_ALLOW_MISSING=1)')
     # A failed rebuild must not remove the last candidate or its record.
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.prelink-') as directory:
         candidate = Path(directory) / output.name
@@ -466,6 +473,12 @@ def prelink(ctx, adreno_abi=None):
                     record['adreno_abi_sha256'] = adreno_abi
                 if record.get('map') == str(candidate_map.resolve()):
                     record['map'] = str(saved_map.resolve())
+                for kind in ('missing', 'stubbed'):
+                    names = record.get(kind + '_names', {})
+                    for owner, targets in sorted(record.get(kind, {}).items()):
+                        for target, count in sorted(targets.items()):
+                            log(f'kernel: prelink {kind}: {owner} -> {target} '
+                                f'{names.get(owner, {}).get(target, "<unnamed>")} x{count}')
                 record_path.write_text(json.dumps(record, indent=2) + '\n')
                 destination = output.with_suffix('.json' if success else '.failed.json')
                 os.replace(record_path, destination)
