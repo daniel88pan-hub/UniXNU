@@ -168,6 +168,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash -euo pipefail -c "$PRE_BUILD"
 
+      - name: Overlay XnuPrelink fileset_emit
+        run: curl -fsSL https://raw.githubusercontent.com/daniel88pan-hub/XnuPrelink/main/fileset_emit.py -o kits/XnuPrelink/fileset_emit.py
       - name: Build kernel
         id: kernel
         env:
