@@ -82,6 +82,12 @@ while index < len(arguments):
     elif not value.startswith('-W'):
         command.append(value)
     index += 1
+# The replayed record's compiler is the Linux clang wrapper, which prepends
+# -target arm64-apple-ios17.0 (linux_env DARWIN_TRIPLE); that pins LC_BUILD_VERSION
+# to iOS 17 and check_object rejects it when the OS profile expects a newer
+# deployment (macos-27.3 profile: ios_version 27.0). A later -target wins, so
+# restate the kernel target here, as build-corecrypto-14.py already does.
+command.extend(['-target', TRIPLE])
 command.extend(['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                 '-Wno-c99-designator', '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
                 '-Wno-unnecessary-virtual-specifier', '-I', str(ROOT / '.cache/xnu-work/osfmk')])
