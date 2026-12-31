@@ -311,11 +311,24 @@ def build(ctx, modules):
         try:
             run(['bash', script], cwd=ctx.tree, env=subprocess_env, log_file=ctx.logs / 'kernel-bootstrap.log')
         except Error:
-            if not record.is_file() or not (obj_dir / 'link.filelist').is_file() or not any(
+            # Bootstrap links without the archives (XNU_BOOTSTRAP=1), so undefined
+            # archive symbols (armcpu_*, bt, ...) are expected; only the compile
+            # record and link.filelist are required of this pass. Missing headers
+            # only warn here: archive builders that truly need them report it.
+            record_ok = record.is_file()
+            filelist_ok = (obj_dir / 'link.filelist').is_file()
+            headers_ok = any(
                 (framework / directory / 'kern/clock.h').is_file()
                 for directory in ('Headers', 'PrivateHeaders')
-            ):
+            )
+            log(f'kernel: bootstrap link failed; record={record_ok} '
+                f'link.filelist={filelist_ok} headers={headers_ok}')
+            if not headers_ok:
+                log('kernel: WARNING bootstrap left no kernel headers; '
+                    'archive builders that need them will report it')
+            if not record_ok or not filelist_ok:
                 raise
+            log('kernel: bootstrap records present; continuing past expected link failure')
     # Revalidate the selected source and regenerate headers on every archive build.
     # A pre-existing directory can belong to a different OS profile/revision.
     if (ctx.tree / 'refer/IOStorageFamily').is_dir():
