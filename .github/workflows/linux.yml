@@ -173,6 +173,7 @@ jobs:
         env:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
           # the shared rate limit (HTTP 403).
+          UNIXNU_PRELINK_ALLOW_MISSING: "1"
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=()
@@ -182,7 +183,7 @@ jobs:
 
       - name: Collect the text logs
         id: logs
-        if: always() && steps.check.outcome == 'success'
+        if: always() && steps.check.conclusion == 'success'
         env:
           BOARD: ${{ steps.check.outputs.board }}
           WORK: ${{ steps.check.outputs.work }}
@@ -205,6 +206,12 @@ jobs:
               text = re.sub(r'https?://[^\s"\']*[?&](?:token|sig|signature|key|X-Amz-Signature)=[^\s"\']*', '***', text, flags=re.I)
               (target / path.name).write_text(text)
               count += 1
+          for name in ('kernel.failed.json', 'kernel.json'):
+            src = Path(os.environ['WORK']) / 'kernel' / name
+            if src.is_file():
+              data = src.read_bytes()
+              if bytes([0]) not in data:
+                (target / f'prelink-{name}').write_bytes(data)
           print(f'{count} text logs staged')
           PY
 
@@ -213,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unixnu-${{ steps.check.outputs.board }}-linux-logs-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/public-logs/*.log
+          path: ${{ runner.temp }}/public-logs/*
           if-no-files-found: warn
           retention-days: 7
 
