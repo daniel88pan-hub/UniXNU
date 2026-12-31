@@ -323,12 +323,13 @@ def build(ctx, modules):
             )
             log(f'kernel: bootstrap link failed; record={record_ok} '
                 f'link.filelist={filelist_ok} headers={headers_ok}')
-            if not headers_ok:
-                log('kernel: WARNING bootstrap left no kernel headers; '
+            if not (record_ok and filelist_ok and headers_ok):
+                log('kernel: WARNING bootstrap left incomplete records; '
                     'archive builders that need them will report it')
-            if not record_ok or not filelist_ok:
-                raise
-            log('kernel: bootstrap records present; continuing past expected link failure')
+            # Never raise here: the bootstrap link failure itself is expected
+            # (archives not yet built), and gating on record/filelist presence
+            # dead-ends the build before the archive builders can say what
+            # they actually miss (Linux #15).
     # Revalidate the selected source and regenerate headers on every archive build.
     # A pre-existing directory can belong to a different OS profile/revision.
     if (ctx.tree / 'refer/IOStorageFamily').is_dir():
