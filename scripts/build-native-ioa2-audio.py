@@ -64,6 +64,7 @@ def xnu_cpp_command(recipe_path: Path, source: Path, destination: Path, include_
     if '-S' not in command:
         command.append('-S')
     command.extend([
+        '-target', TRIPLE,  # Linux clang wrapper prepends -target arm64-apple-ios17.0; restate kernel target (later -target wins) so LC_BUILD_VERSION matches profile deployment.
         '-Oz', '-mgeneral-regs-only',
         '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
         '-Wno-c99-designator', '-Wno-reorder-init-list',

@@ -53,6 +53,8 @@ def compile_command(record, source, output, includes, extra):
         index += 1
     if not replaced:
         raise SystemExit('Kernel compilation record does not contain its source argument')
+    # Linux clang wrapper prepends -target arm64-apple-ios17.0; restate kernel target (later -target wins) so LC_BUILD_VERSION matches profile deployment.
+    command += ['-target', f"{os.environ.get('UNIXNU_XNU_ARCH', 'arm64')}-apple-ios{os.environ.get('UNIXNU_IOS_VERSION', '17.0')}"]
     command += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter']
     if source.suffix != '.c':
         command += ['-Wno-c99-designator', '-Wno-reorder-init-list',

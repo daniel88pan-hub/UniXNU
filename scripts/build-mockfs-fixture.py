@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from kernel_target import check_object
+from kernel_target import TRIPLE, check_object
 
 ROOT = Path(__file__).resolve().parents[1]
 recipe = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_conf.o.json'
@@ -30,7 +30,7 @@ for name in ('mockfs_fsnode', 'mockfs_vfsops', 'mockfs_vnops'):
         elif value not in ('-MD', '-MP') and not value.startswith(('-DMOCKFS=', '-UMOCKFS')):
             command.append(value)
         index += 1
-    command += ['-DMOCKFS=1']
+    command += ['-DMOCKFS=1', '-target', TRIPLE]  # Linux clang wrapper prepends -target arm64-apple-ios17.0; restate kernel target (later -target wins) so LC_BUILD_VERSION matches profile deployment.
     result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
     (out / (name + '.log')).write_text(result.stdout + result.stderr)
     if result.returncode:

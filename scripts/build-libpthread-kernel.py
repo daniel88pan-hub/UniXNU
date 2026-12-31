@@ -50,6 +50,8 @@ def compile_one(source, destination, namespace=None):
             else:
                 command.append(value)
             index += 1
+        # Linux clang wrapper prepends -target arm64-apple-ios17.0; restate kernel target (later -target wins) so LC_BUILD_VERSION matches profile deployment.
+        command.extend(['-target', TRIPLE])
     else:
         framework = ROOT / '.cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A'
         command = ['xcrun', '--sdk', 'iphoneos', 'clang', '-target', TRIPLE,
