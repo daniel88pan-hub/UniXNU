@@ -32,6 +32,7 @@ on:
           - kernel
           - kernel payload
           - kernel payload bootimg
+          - userdata-dry-run
         default: kernel payload bootimg
       os:
         description: OS profile for every unixnu command (macos-27 for *macos_defconfig; empty uses board.os_profile)
@@ -128,12 +129,21 @@ jobs:
           [ -f device/board.toml ] || fail "the device repository has no board.toml"
           [ -f "device/configs/$DEFCONFIG" ] || fail "device/configs/$DEFCONFIG not found: $(cd device/configs 2>/dev/null && printf '%s ' *_defconfig)"
 
+      - name: Userdata dry-run
+        if: inputs.steps == 'userdata-dry-run'
+        run: |
+          df -h
+          ./unixnu build userdata --dry-run --os macos-27
+          df -h
+
       - name: Prepare toolchain cache directory
+        if: inputs.steps != 'userdata-dry-run'
         run: |
           sudo mkdir -p /opt/unixnu-linux
           sudo chown -R "$USER" /opt/unixnu-linux
 
       - name: Cache the Linux toolchain
+        if: inputs.steps != 'userdata-dry-run'
         id: toolchain-cache
         uses: actions/cache/restore@v4
         with:
@@ -141,6 +151,7 @@ jobs:
           key: unixnu-linux-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('scripts/linux/setup-toolchain.py', 'scripts/linux/llvm-xnu-builtin-type.patch', 'scripts/linux/iig-port-darwin-target.patch') }}
 
       - name: Install the Linux toolchain
+        if: inputs.steps != 'userdata-dry-run'
         run: |
           # Idempotent: with a cache hit the built pieces are skipped and only the
           # apt dependencies and /usr/bin shims are refreshed.
@@ -148,13 +159,14 @@ jobs:
           sudo chown -R "$USER" /opt/unixnu-linux
 
       - name: Save the Linux toolchain cache
-        if: always() && steps.toolchain-cache.outputs.cache-hit != 'true'
+        if: always() && steps.toolchain-cache.outputs.cache-hit != 'true' && inputs.steps != 'userdata-dry-run'
         uses: actions/cache/save@v4
         with:
           path: /opt/unixnu-linux
           key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
 
       - name: Report the runner toolchain
+        if: inputs.steps != 'userdata-dry-run'
         run: |
           uname -a
           python3 --version
@@ -163,7 +175,7 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
 
       - name: Install payload host tools
-        if: contains(inputs.steps, 'payload')
+        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run'
         run: |
           sudo apt-get update
           sudo apt-get install -y mtools device-tree-compiler
@@ -171,7 +183,7 @@ jobs:
           dtc --version
 
       - name: Run pre-build steps
-        if: inputs.pre_build != ''
+        if: inputs.pre_build != '' && inputs.steps != 'userdata-dry-run'
         env:
           PRE_BUILD: ${{ inputs.pre_build }}
           DEVICE_DIR: ${{ github.workspace }}/device
@@ -179,8 +191,10 @@ jobs:
         run: bash -euo pipefail -c "$PRE_BUILD"
 
       - name: Overlay XnuPrelink fileset_emit
+        if: inputs.steps != 'userdata-dry-run'
         run: curl -fsSL https://raw.githubusercontent.com/daniel88pan-hub/XnuPrelink/main/fileset_emit.py -o kits/XnuPrelink/fileset_emit.py
       - name: Build kernel
+        if: inputs.steps != 'userdata-dry-run'
         id: kernel
         env:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
@@ -194,6 +208,7 @@ jobs:
           ./unixnu build kernel "${args[@]}"
 
       - name: Report kernel.macho size and hash
+        if: inputs.steps != 'userdata-dry-run'
         env:
           WORK: ${{ steps.check.outputs.work }}
         run: |
@@ -204,7 +219,7 @@ jobs:
 
       - name: Build payload
         id: payload
-        if: contains(inputs.steps, 'payload')
+        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run'
         env:
           UNIXNU_UNIQUE_CHIP_ID: "0000000000000001"
           WORK: ${{ steps.check.outputs.work }}
@@ -219,7 +234,7 @@ jobs:
           ls -lh "$WORK/payload/payload.img"
 
       - name: Checkout uefi-violin
-        if: contains(inputs.steps, 'bootimg')
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: daniel88pan-hub/uefi-violin
@@ -227,13 +242,13 @@ jobs:
           persist-credentials: false
 
       - name: Install bootimg toolchain
-        if: contains(inputs.steps, 'bootimg')
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld llvm
 
       - name: Build firmware
-        if: contains(inputs.steps, 'bootimg')
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
         env:
           WORK: ${{ steps.check.outputs.work }} 
         run: |
@@ -242,11 +257,11 @@ jobs:
           ./unixnu build firmware --uefi ./uefi-violin  "${args[@]}"
 
       - name: Print firmware FD size
-        if: contains(inputs.steps, 'bootimg')
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
         run: find ./uefi-violin -iname '*.fd' -exec ls -lh {} +
 
       - name: Build bootimg
-        if: contains(inputs.steps, 'bootimg')
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
         env:
           WORK: ${{ steps.check.outputs.work }} 
         run: |
@@ -256,7 +271,7 @@ jobs:
           cat "$WORK/boot/boot.json"
 
       - name: Report payload compression headroom
-        if: contains(inputs.steps, 'payload')
+        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run'
         env:
           WORK: ${{ steps.check.outputs.work }}
         run: |
