@@ -31,6 +31,23 @@ def compile_shim(uefi, base, size, requires_header, scratch):
     obj = scratch / 'shim.o'
     run([clang, '--target=aarch64-none-elf', '-c', f'-DFD_BASE={base}', f'-DFD_SIZE={size}',
          f'-DREQUIRES_KERNEL_HEADER={int(requires_header)}', source, '-o', obj], capture=True)
+    linker_script = uefi / 'BootShim/BootShim.ld'
+    if linker_script.is_file():
+        # Native layout (e.g. violin): the shim locates the appended FD via a
+        # linker-defined label at ALIGN(4096) and carries its own ARM64 header
+        # (text_offset=0, image_size=FD_SIZE+0x10000), so link with the board
+        # script, zero-pad to the label offset, and verify MZ/ARMd instead of
+        # the Mu-Silicium _Payload/(base, len+size) contract.
+        ld = tool('ld.lld', 'apt install lld')
+        elf = scratch / 'shim.elf'
+        run([ld, '-T', linker_script, obj, '-o', elf], capture=True)
+        run([objcopy, '-O', 'binary', elf, scratch / 'shim.bin'], capture=True)
+        shim = (scratch / 'shim.bin').read_bytes()
+        if len(shim) > 4096:
+            raise Error(f'linked BootShim is {len(shim)} bytes, exceeding the 4096-byte FD label offset')
+        if shim[:2] != b'MZ' or shim[56:60] != b'ARM\x64':
+            raise Error('the BootShim ARM64 image header (MZ/ARMd) is missing')
+        return shim.ljust(4096, b'\x00')
     run([objcopy, '-O', 'binary', obj, scratch / 'shim.bin'], capture=True)
     shim = (scratch / 'shim.bin').read_bytes()
     symbols = run([nm, '-n', obj], capture=True)
