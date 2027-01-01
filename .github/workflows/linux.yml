@@ -217,6 +217,15 @@ jobs:
           cat "$WORK/payload/payload.json"
           ls -lh "$WORK/payload/payload.img"
 
+      - name: Report payload compression headroom
+        if: contains(inputs.steps, 'payload')
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          ls -lh "$WORK/payload/payload.img"
+          echo "payload.img gzip -1 size: $(gzip -1 -c "$WORK/payload/payload.img" | wc -c) bytes"
+          echo "max_image_bytes limit: 100663296 bytes (96 MiB)"
+
       - name: Collect the text logs
         id: logs
         if: always() && steps.check.conclusion == 'success'
