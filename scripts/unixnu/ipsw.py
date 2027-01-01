@@ -337,22 +337,36 @@ def decrypt_aea(path):
         if data.get('aea_sha256') == json.loads(path.with_suffix(path.suffix + '.json').read_text()).get('sha256') \
                 and data.get('size') == out.stat().st_size:
             return out
-    if platform.system() != 'Darwin':
-        raise Error(f'{path.name} is AEA encrypted; decrypting it needs macOS /usr/bin/aea')
-    tool('aea', 'macOS /usr/bin/aea decrypts AEA disk images')
-    ipsw = tool('ipsw', 'the ipsw tool fetches the AEA key (brew install blacktop/tap/ipsw)')
+    ipsw = tool('ipsw', 'the ipsw tool fetches the AEA key and decrypts AEA on Linux '
+                        '(blacktop/ipsw, pinned release)')
+    if platform.system() == 'Darwin':
+        tool('aea', 'macOS /usr/bin/aea decrypts AEA disk images')
     log(f'ipsw: fetching the AEA key of {path.name}')
     result = subprocess.run([ipsw, 'fw', 'aea', '--key', str(path)], capture_output=True, text=True)
     keys = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith('base64:')]
     if result.returncode or len(keys) != 1:
         raise Error(f'could not fetch the AEA key of {path.name}: {result.stderr.strip()[-300:]}')
     partial = out.with_suffix(out.suffix + '.partial')
+    partial.unlink(missing_ok=True)
     log(f'ipsw: decrypting {path.name}')
-    result = subprocess.run(['/usr/bin/aea', 'decrypt', '-i', str(path), '-o', str(partial), '-key-value', keys[0]],
-                            capture_output=True, text=True)
-    if result.returncode:
-        partial.unlink(missing_ok=True)
-        raise Error(f'aea decrypt of {path.name} failed: {result.stderr.strip()[-300:]}')
+    if platform.system() == 'Darwin':
+        result = subprocess.run(['/usr/bin/aea', 'decrypt', '-i', str(path), '-o', str(partial), '-key-value', keys[0]],
+                                capture_output=True, text=True)
+        if result.returncode:
+            partial.unlink(missing_ok=True)
+            raise Error(f'aea decrypt of {path.name} failed: {result.stderr.strip()[-300:]}')
+    else:
+        # blacktop/ipsw decrypts into an output directory; the member name inside
+        # is not part of its documented contract, so accept exactly one file.
+        import shutil
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix='.aea-') as tmp:
+            result = subprocess.run([ipsw, 'fw', 'aea', '--key-val', keys[0], str(path), '--output', tmp],
+                                    capture_output=True, text=True)
+            produced = [p for p in Path(tmp).rglob('*') if p.is_file()]
+            if result.returncode or len(produced) != 1:
+                raise Error(f'aea decrypt of {path.name} failed: {result.stderr.strip()[-300:]}')
+            shutil.move(produced[0], partial)
     partial.rename(out)
     source = json.loads(path.with_suffix(path.suffix + '.json').read_text())
     record.write_text(json.dumps({'member': source.get('member'), 'aea_sha256': source.get('sha256'),
