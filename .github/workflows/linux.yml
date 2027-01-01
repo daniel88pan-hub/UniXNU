@@ -30,7 +30,8 @@ on:
         type: choice
         options:
           - kernel
-        default: kernel
+          - kernel payload
+        default: kernel payload
       os:
         description: OS profile for every unixnu command (macos-27 for *macos_defconfig; empty uses board.os_profile)
         required: false
@@ -160,6 +161,14 @@ jobs:
           ls /opt/unixnu-linux
           df -h "$GITHUB_WORKSPACE"
 
+      - name: Install payload host tools
+        if: contains(inputs.steps, 'payload')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mtools device-tree-compiler
+          mcopy --version
+          dtc --version
+
       - name: Run pre-build steps
         if: inputs.pre_build != ''
         env:
@@ -182,6 +191,31 @@ jobs:
           if [ -n "$UNIXNU_CI_OS" ]; then args+=(--os "$UNIXNU_CI_OS"); fi
           ./unixnu defconfig "$DEFCONFIG" "${args[@]}"
           ./unixnu build kernel "${args[@]}"
+
+      - name: Report kernel.macho size and hash
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          ls -lh "$WORK/kernel/kernel.macho"
+          stat "$WORK/kernel/kernel.macho"
+          sha256sum "$WORK/kernel/kernel.macho"
+          echo "kernel.macho capacity: 96MiB (100663296 bytes)"
+
+      - name: Build payload
+        id: payload
+        if: contains(inputs.steps, 'payload')
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: "0000000000000001"
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          echo "::warning::Placeholder payload chain validation: using placeholder UNIXNU_UNIQUE_CHIP_ID=0000000000000001, not a real device chip ID."
+          args=()
+          if [ -n "$UNIXNU_CI_OS" ]; then
+            args+=(--os "$UNIXNU_CI_OS")
+          fi
+          ./unixnu build payload "${args[@]}"
+          cat "$WORK/payload/payload.json"
+          ls -lh "$WORK/payload/payload.img"
 
       - name: Collect the text logs
         id: logs
@@ -214,6 +248,12 @@ jobs:
               data = src.read_bytes()
               if bytes([0]) not in data:
                 (target / f'prelink-{name}').write_bytes(data)
+          payload_json = Path(os.environ['WORK']) / 'payload' / 'payload.json'
+          if payload_json.is_file():
+            data = payload_json.read_bytes()
+            if chr(0).encode() not in data and len(data) <= 1024 * 1024:
+              count += 1
+              (target / 'payload.json').write_bytes(data)
           print(f'{count} text logs staged')
           PY
 
@@ -246,5 +286,8 @@ jobs:
 
       - name: Remove proprietary inputs
         if: always()
+        env:
+          WORK: ${{ steps.check.outputs.work }}
         run: |
+          rm -f "$WORK/payload/payload.img"
           rm -rf out/ipsw out/feeds device/.cache/firmware out/*/tree/.cache/firmware out/*/*/*/tree/.cache/firmware
