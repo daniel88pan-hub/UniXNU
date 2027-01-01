@@ -31,7 +31,8 @@ on:
         options:
           - kernel
           - kernel payload
-        default: kernel payload
+          - kernel payload bootimg
+        default: kernel payload bootimg
       os:
         description: OS profile for every unixnu command (macos-27 for *macos_defconfig; empty uses board.os_profile)
         required: false
@@ -217,6 +218,43 @@ jobs:
           cat "$WORK/payload/payload.json"
           ls -lh "$WORK/payload/payload.img"
 
+      - name: Checkout uefi-violin
+        if: contains(inputs.steps, 'bootimg')
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb9083e5f6378cec0395
+        with:
+          repository: daniel88pan-hub/uefi-violin
+          path: uefi-violin
+          persist-credentials: false
+
+      - name: Install bootimg toolchain
+        if: contains(inputs.steps, 'bootimg')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm
+
+      - name: Build firmware
+        if: contains(inputs.steps, 'bootimg')
+        env:
+          WORK: ${{ steps.check.outputs.work }} 
+        run: |
+          args=()
+          if [ -n "$UNIXNU_CI_OS" ]; then args+=(--os "$UNIXNU_CI_OS"); fi
+          ./unixnu build firmware --uefi ./uefi-violin  "${args[@]}"
+
+      - name: Print firmware FD size
+        if: contains(inputs.steps, 'bootimg')
+        run: find ./uefi-violin -iname '*.fd' -exec ls -lh {} +
+
+      - name: Build bootimg
+        if: contains(inputs.steps, 'bootimg')
+        env:
+          WORK: ${{ steps.check.outputs.work }} 
+        run: |
+          args=()
+          if [ -n "$UNIXNU_CI_OS" ]; then args+=(--os "$UNIXNU_CI_OS"); fi
+          ./unixnu bootimg --uefi ./uefi-violin  "${args[@]}"
+          cat "$WORK/boot/boot.json"
+
       - name: Report payload compression headroom
         if: contains(inputs.steps, 'payload')
         env:
@@ -263,6 +301,12 @@ jobs:
             if chr(0).encode() not in data and len(data) <= 1024 * 1024:
               count += 1
               (target / 'payload.json').write_bytes(data)
+          boot_json = Path(os.environ['WORK']) / 'boot' / 'boot.json'
+          if boot_json.is_file():
+              data = boot_json.read_bytes()
+              if chr(0).encode() not in data and len(data) <= 1024 * 1024:
+                  count += 1
+                  (target / 'boot.json').write_bytes(data)
           print(f'{count} text logs staged')
           PY
 
@@ -299,4 +343,5 @@ jobs:
           WORK: ${{ steps.check.outputs.work }}
         run: |
           rm -f "$WORK/payload/payload.img"
+          rm -f "$WORK/boot/boot.img"
           rm -rf out/ipsw out/feeds device/.cache/firmware out/*/tree/.cache/firmware out/*/*/*/tree/.cache/firmware
