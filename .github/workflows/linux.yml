@@ -220,7 +220,7 @@ jobs:
 
       - name: Checkout uefi-violin
         if: contains(inputs.steps, 'bootimg')
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb9083e5f6378cec0395
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: daniel88pan-hub/uefi-violin
           path: uefi-violin
