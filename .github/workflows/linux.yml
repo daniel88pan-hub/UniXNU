@@ -33,6 +33,7 @@ on:
           - kernel payload
           - kernel payload bootimg
           - userdata-dry-run
+          - aea-systemos-test
         default: kernel payload bootimg
       os:
         description: OS profile for every unixnu command (macos-27 for *macos_defconfig; empty uses board.os_profile)
@@ -129,6 +130,43 @@ jobs:
           [ -f device/board.toml ] || fail "the device repository has no board.toml"
           [ -f "device/configs/$DEFCONFIG" ] || fail "device/configs/$DEFCONFIG not found: $(cd device/configs 2>/dev/null && printf '%s ' *_defconfig)"
 
+      - name: Install pinned blacktop/ipsw
+        if: inputs.steps == 'aea-systemos-test'
+        run: |
+          archive=/tmp/ipsw_3.1.764_linux_x86_64.tar.gz
+          curl -fsSL -o "$archive" https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_linux_x86_64.tar.gz
+          echo "8b34108444db320ac4d715a0b7ece5bd92e9725309a09eb7f1bbd566567c5581  $archive" | sha256sum -c -
+          mkdir -p /tmp/blacktop-ipsw
+          tar -xzf "$archive" -C /tmp/blacktop-ipsw
+          sudo install -m 0755 /tmp/blacktop-ipsw/ipsw /usr/local/bin/ipsw
+          ipsw version
+
+      - name: AEA SystemOS test
+        if: inputs.steps == 'aea-systemos-test'
+        run: |
+          df -h
+          ./unixnu defconfig "$DEFCONFIG" --os "$UNIXNU_CI_OS"
+          ./unixnu ipsw fetch "Cryptex1,SystemOS" --os "$UNIXNU_CI_OS"
+          python3 - <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from unixnu.ipsw import decrypt_aea
+          candidates = sorted(Path('out/ipsw').rglob('*.aea'))
+          if not candidates:
+              raise SystemExit('no .aea file found under out/ipsw')
+          aea = candidates[-1]
+          print(f'aea={aea} size={aea.stat().st_size}')
+          decrypted = decrypt_aea(aea)
+          digest = hashlib.sha256()
+          with decrypted.open('rb') as stream:
+              for chunk in iter(lambda: stream.read(1024 * 1024), b''): 
+                  digest.update(chunk)
+          print(f'decrypted={decrypted} size={decrypted.stat().st_size} sha256={digest.hexdigest()}')
+          PY
+          df -h
+
       - name: Userdata dry-run
         if: inputs.steps == 'userdata-dry-run'
         run: |
@@ -137,13 +175,13 @@ jobs:
           df -h
 
       - name: Prepare toolchain cache directory
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: |
           sudo mkdir -p /opt/unixnu-linux
           sudo chown -R "$USER" /opt/unixnu-linux
 
       - name: Cache the Linux toolchain
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         id: toolchain-cache
         uses: actions/cache/restore@v4
         with:
@@ -151,7 +189,7 @@ jobs:
           key: unixnu-linux-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('scripts/linux/setup-toolchain.py', 'scripts/linux/llvm-xnu-builtin-type.patch', 'scripts/linux/iig-port-darwin-target.patch') }}
 
       - name: Install the Linux toolchain
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: |
           # Idempotent: with a cache hit the built pieces are skipped and only the
           # apt dependencies and /usr/bin shims are refreshed.
@@ -159,14 +197,14 @@ jobs:
           sudo chown -R "$USER" /opt/unixnu-linux
 
       - name: Save the Linux toolchain cache
-        if: always() && steps.toolchain-cache.outputs.cache-hit != 'true' && inputs.steps != 'userdata-dry-run'
+        if: always() && steps.toolchain-cache.outputs.cache-hit != 'true' && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         uses: actions/cache/save@v4
         with:
           path: /opt/unixnu-linux
           key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
 
       - name: Report the runner toolchain
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: |
           uname -a
           python3 --version
@@ -175,7 +213,7 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
 
       - name: Install payload host tools
-        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: |
           sudo apt-get update
           sudo apt-get install -y mtools device-tree-compiler
@@ -183,7 +221,7 @@ jobs:
           dtc --version
 
       - name: Run pre-build steps
-        if: inputs.pre_build != '' && inputs.steps != 'userdata-dry-run'
+        if: inputs.pre_build != '' && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         env:
           PRE_BUILD: ${{ inputs.pre_build }}
           DEVICE_DIR: ${{ github.workspace }}/device
@@ -191,10 +229,10 @@ jobs:
         run: bash -euo pipefail -c "$PRE_BUILD"
 
       - name: Overlay XnuPrelink fileset_emit
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: curl -fsSL https://raw.githubusercontent.com/daniel88pan-hub/XnuPrelink/main/fileset_emit.py -o kits/XnuPrelink/fileset_emit.py
       - name: Build kernel
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         id: kernel
         env:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
@@ -208,7 +246,7 @@ jobs:
           ./unixnu build kernel "${args[@]}"
 
       - name: Report kernel.macho size and hash
-        if: inputs.steps != 'userdata-dry-run'
+        if: inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         env:
           WORK: ${{ steps.check.outputs.work }}
         run: |
@@ -219,7 +257,7 @@ jobs:
 
       - name: Build payload
         id: payload
-        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         env:
           UNIXNU_UNIQUE_CHIP_ID: "0000000000000001"
           WORK: ${{ steps.check.outputs.work }}
@@ -234,7 +272,7 @@ jobs:
           ls -lh "$WORK/payload/payload.img"
 
       - name: Checkout uefi-violin
-        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: daniel88pan-hub/uefi-violin
@@ -242,13 +280,13 @@ jobs:
           persist-credentials: false
 
       - name: Install bootimg toolchain
-        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld llvm
 
       - name: Build firmware
-        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         env:
           WORK: ${{ steps.check.outputs.work }} 
         run: |
@@ -257,11 +295,11 @@ jobs:
           ./unixnu build firmware --uefi ./uefi-violin  "${args[@]}"
 
       - name: Print firmware FD size
-        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         run: find ./uefi-violin -iname '*.fd' -exec ls -lh {} +
 
       - name: Build bootimg
-        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'bootimg') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         env:
           WORK: ${{ steps.check.outputs.work }} 
         run: |
@@ -271,7 +309,7 @@ jobs:
           cat "$WORK/boot/boot.json"
 
       - name: Report payload compression headroom
-        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run'
+        if: contains(inputs.steps, 'payload') && inputs.steps != 'userdata-dry-run' && inputs.steps != 'aea-systemos-test'
         env:
           WORK: ${{ steps.check.outputs.work }}
         run: |
@@ -359,4 +397,5 @@ jobs:
         run: |
           rm -f "$WORK/payload/payload.img"
           rm -f "$WORK/boot/boot.img"
-          rm -rf out/ipsw out/feeds device/.cache/firmware out/*/tree/.cache/firmware out/*/*/*/tree/.cache/firmware
+          rm -rf out/ipsw
+          rm -rf out/feeds device/.cache/firmware out/*/tree/.cache/firmware out/*/*/*/tree/.cache/firmware
