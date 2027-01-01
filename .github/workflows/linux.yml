@@ -99,15 +99,6 @@ jobs:
         continue-on-error: true
         id: check
         run: |
-          NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
-          for suite in tests/build tests/macos tests/terminal; do
-            if [ -d "$suite" ]; then
-              NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s "$suite" -p 'test_*.py' -v
-            fi
-          done
-          fail() { echo "::error::$1"; exit 1; }
-          [ -f device/board.toml ] || fail "the device repository has no board.toml"
-          [ -f "device/configs/$DEFCONFIG" ] || fail "device/configs/$DEFCONFIG not found: $(cd device/configs 2>/dev/null && printf '%s ' *_defconfig)"
           python3 - <<'PY'
           import os, sys
           sys.path.insert(0, 'scripts')
@@ -126,6 +117,15 @@ jobs:
               out.write(f'board={name}\n')
               out.write(f'work={ctx.work}\n')
           PY
+          NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
+          for suite in tests/build tests/macos tests/terminal; do
+            if [ -d "$suite" ]; then
+              NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s "$suite" -p 'test_*.py' -v
+            fi
+          done
+          fail() { echo "::error::$1"; exit 1; }
+          [ -f device/board.toml ] || fail "the device repository has no board.toml"
+          [ -f "device/configs/$DEFCONFIG" ] || fail "device/configs/$DEFCONFIG not found: $(cd device/configs 2>/dev/null && printf '%s ' *_defconfig)"
 
       - name: Prepare toolchain cache directory
         run: |
